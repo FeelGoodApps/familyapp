@@ -183,16 +183,56 @@
     ];
   }
 
+  function defaultWeeklyMealPlan() {
+    return [
+      { isoDay: 1, day: 'Monday', breakfast: 'Oats & Fruit', lunch: 'Rice, Lentils & Veggies', dinner: 'Flatbread & Curry', ingredients: ['Oats', 'Rice', 'Lentils'] },
+      { isoDay: 2, day: 'Tuesday', breakfast: 'Eggs & Toast', lunch: 'Pasta & Salad', dinner: 'Cottage Cheese & Rice', ingredients: ['Eggs', 'Wholegrain Bread', 'Pasta'] },
+      { isoDay: 3, day: 'Wednesday', breakfast: 'Yogurt & Berries', lunch: 'Wraps & Veggies', dinner: 'Chickpea Curry & Rice', ingredients: ['Yogurt', 'Berries', 'Chickpeas'] },
+      { isoDay: 4, day: 'Thursday', breakfast: 'Porridge & Banana', lunch: 'Beans & Rice', dinner: 'Mixed Veggies & Flatbread', ingredients: ['Bananas', 'Potatoes', 'Whole Wheat Flour'] },
+      { isoDay: 5, day: 'Friday', breakfast: 'Toast & Milk', lunch: 'Veggie Bowl', dinner: 'Family Taco / Pizza Night', ingredients: ['Milk', 'Tortilla Wraps', 'Cheese'] },
+      { isoDay: 6, day: 'Saturday', breakfast: 'Pancakes', lunch: 'Warm Soup & Bread', dinner: 'Special Family Dinner', ingredients: ['Butter', 'Tomatoes', 'Cottage Cheese'] },
+      { isoDay: 7, day: 'Sunday', breakfast: 'Weekend Brunch', lunch: 'Comfort Bowl', dinner: 'Light Dinner & Salad', ingredients: ['Eggs', 'Spinach', 'Tomatoes'] }
+    ];
+  }
+
+  function defaultSchoolHub() {
+    return {
+      pickups: [
+        { isoDay: 1, day: 'Mon', time: '16:00', by: 'Dad', note: '' },
+        { isoDay: 2, day: 'Tue', time: '16:00', by: 'Mom', note: '' },
+        { isoDay: 3, day: 'Wed', time: '16:00', by: 'Dad', note: '' },
+        { isoDay: 4, day: 'Thu', time: '16:00', by: 'Mom', note: '' },
+        { isoDay: 5, day: 'Fri', time: '15:30', by: 'Dad', note: '' }
+      ],
+      excursionItems: ['Packed Lunch & Snacks', 'Filled Water Bottle', 'Weather Jacket / Rain Gear', 'Sitting Mat', 'Comfortable Shoes', 'Tissue Pack'],
+      checkedExcursion: []
+    };
+  }
+
+  function defaultPackingChecklists() {
+    return [
+      { id: 'pk_vac', title: 'Vacation / Flight Trip', emoji: '✈️', items: ['IDs / Passports & Tickets', 'Phone Chargers & Power Bank', 'Medications & First-Aid Kit', 'Kids Clothes', 'Parents Clothes', 'Toiletries & Toothbrushes', 'Travel Snacks & Books'], checked: [] },
+      { id: 'pk_wknd', title: 'Weekend Getaway', emoji: '🏕️', items: ['Warm Layers & Rain Jackets', 'Walking Shoes', 'Towels & Toiletries', 'Water Bottles & Snacks', 'Board Games & Chargers'], checked: [] },
+      { id: 'pk_sport', title: 'Sports & Pool Bag', emoji: '🏊', items: ['Swimsuit / Uniform', 'Goggles & Cap', 'Towel & Flip-Flops', 'Dry Change of Clothes', 'Water Bottle & Fruit'], checked: [] }
+    ];
+  }
+
   function defaultData() {
     const yr = currentYear();
     return {
-      version: '3.1.0',
+      version: '3.2.0',
       theme: 'sunshine', // sunshine, ocean, forest, dark
       fontScale: 1.0,
       weatherCity: 'Local',
       weatherLat: null,
       weatherLon: null,
       parentsPin: '1234',
+      cloudLinks: {
+        googleDriveUrl: '',
+        oneDriveUrl: '',
+        googleClientId: '',
+        lastSyncedAt: 0
+      },
       parentSync: {
         parent1Name: 'Dad',
         parent2Name: 'Mom',
@@ -210,11 +250,16 @@
           birthYear: yr - 7,
           avatarEmoji: '👦',
           photo: '',
+          weekdayWake: '07:00',
+          weekdayLeave: '08:00',
+          weekendWake: '08:00',
+          eveningBedtime: '20:30',
           weekdayTasks: defaultWeekdayTasks(),
           weekendTasks: defaultWeekendTasks(),
           eveningTasks: defaultEveningTasks(),
           eveningDoneIds: [],
           eveningDateKey: '',
+          days: {}, // { 'YYYY-MM-DD': { points: 10, completed: true, approved: false } }
           pointsBalance: 25,
           selectedRewardGoalId: 'rw_movie',
           redeems: [],
@@ -224,8 +269,11 @@
         }
       ],
       scheduleItems: defaultActivityClasses(),
-      savedEventTitles: ['School Celebration', 'Taekwondo Club', 'Swimming Class', 'Parent-Teacher Meeting', 'Doctor / Clinic Visit', 'Birthday Party'],
+      savedEventTitles: ['School Celebration', 'Sports Club', 'Swimming Class', 'Parent-Teacher Meeting', 'Doctor / Clinic Visit', 'Birthday Party'],
       rewardShopItems: defaultRewardShopItems(),
+      weeklyMealPlan: defaultWeeklyMealPlan(),
+      schoolHub: defaultSchoolHub(),
+      packingChecklists: defaultPackingChecklists(),
       groceryItems: defaultGroceryItems(),
       parentChoreCatalog: defaultParentChoreCatalog(),
       parentChoreLogs: [],
@@ -255,11 +303,22 @@
       const def = defaultData();
       // Merge defaults gently so new fields are always present
       const merged = Object.assign({}, def, parsed);
+      merged.cloudLinks = Object.assign({}, def.cloudLinks, parsed.cloudLinks || {});
       merged.parentSync = Object.assign({}, def.parentSync, parsed.parentSync || {});
       merged.menstrualConfig = Object.assign({}, def.menstrualConfig, parsed.menstrualConfig || {});
       merged.parent1Health = Object.assign({}, def.parent1Health, parsed.parent1Health || {});
       merged.parent2Health = Object.assign({}, def.parent2Health, parsed.parent2Health || {});
+      merged.schoolHub = Object.assign({}, def.schoolHub, parsed.schoolHub || {});
+      if (!Array.isArray(merged.weeklyMealPlan) || !merged.weeklyMealPlan.length) merged.weeklyMealPlan = def.weeklyMealPlan;
+      if (!Array.isArray(merged.packingChecklists) || !merged.packingChecklists.length) merged.packingChecklists = def.packingChecklists;
       if (!Array.isArray(merged.children) || !merged.children.length) merged.children = def.children;
+      merged.children.forEach((c) => {
+        if (!c.days) c.days = {};
+        if (!c.weekdayWake) c.weekdayWake = '07:00';
+        if (!c.weekdayLeave) c.weekdayLeave = '08:00';
+        if (!c.weekendWake) c.weekendWake = '08:00';
+        if (!c.eveningBedtime) c.eveningBedtime = '20:30';
+      });
       if (!Array.isArray(merged.parentChoreCatalog) || !merged.parentChoreCatalog.length) merged.parentChoreCatalog = def.parentChoreCatalog;
       if (!Array.isArray(merged.groceryItems) || !merged.groceryItems.length) merged.groceryItems = def.groceryItems;
       if (!Array.isArray(merged.scheduleItems)) merged.scheduleItems = def.scheduleItems;
@@ -340,6 +399,28 @@
     });
   }
 
+  function mergeBackups(localData, incomingData) {
+    const base = (incomingData.updatedAt || 0) >= (localData.updatedAt || 0)
+      ? Object.assign({}, defaultData(), localData, incomingData)
+      : Object.assign({}, defaultData(), incomingData, localData);
+    // Merge chore logs by id
+    const logMap = new Map();
+    [...(localData.parentChoreLogs || []), ...(incomingData.parentChoreLogs || [])].forEach((l) => {
+      if (l && l.id) logMap.set(l.id, l);
+    });
+    base.parentChoreLogs = Array.from(logMap.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+    // Merge schedule items by id
+    const schedMap = new Map();
+    [...(localData.scheduleItems || []), ...(incomingData.scheduleItems || [])].forEach((s) => {
+      if (s && s.id) schedMap.set(s.id, s);
+    });
+    base.scheduleItems = Array.from(schedMap.values());
+    // Preserve local cloud links if incoming doesn't have them
+    base.cloudLinks = Object.assign({}, defaultData().cloudLinks, incomingData.cloudLinks || {}, localData.cloudLinks || {});
+    base.updatedAt = Date.now();
+    return base;
+  }
+
   global.FamilyStore = {
     uid,
     todayKey,
@@ -356,6 +437,7 @@
     defaultEveningTasks,
     loadData,
     saveData,
+    mergeBackups,
     getActiveChild,
     fetchWeather,
     resizeImageToDataUrl

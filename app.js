@@ -35,9 +35,16 @@
     dashMonth: S.todayKey().slice(0, 7), // YYYY-MM
     dashBreakdownScope: 'month', // 'month' | 'all'
 
-    // Grocery
+    // Grocery & Family Hub sub-views
+    grocerySubTab: 'list', // 'list' | 'meals' | 'packing' | 'school'
     groceryFilterStore: 'All',
     grocerySearch: '',
+
+    // Routine task editor
+    editTasksMode: false,
+
+    // Google Drive OAuth token (in-memory only)
+    googleAccessToken: '',
 
     // Mom Menstrual Cycle Lock
     cycleUnlocked: false,
@@ -211,6 +218,7 @@
     const tabs = state.viewMode === 'kids'
       ? [
           { id: 'routine', icon: '☀️', label: 'Routine' },
+          { id: 'dashboard', icon: '📊', label: 'Dashboard' },
           { id: 'schedule', icon: '📅', label: 'Schedule' },
           { id: 'diary', icon: '📖', label: 'Diary' },
           { id: 'health', icon: '❤️', label: 'Health' },
@@ -219,7 +227,7 @@
       : [
           { id: 'activities', icon: '🧹', label: 'Activities' },
           { id: 'dashboard', icon: '📊', label: 'Dashboard' },
-          { id: 'grocery', icon: '🛒', label: 'Grocery' },
+          { id: 'grocery', icon: '🛒', label: 'Grocery+' },
           { id: 'schedule', icon: '📅', label: 'Schedule' },
           { id: 'health', icon: '❤️', label: 'Health' },
           { id: 'settings', icon: '⚙️', label: 'Settings' }
@@ -325,31 +333,48 @@
             <button class="chip ${state.routineType === 'weekend' ? 'active' : ''}" data-rtype="weekend">🌈 Weekend</button>
             <button class="chip ${state.routineType === 'evening' ? 'active' : ''}" data-rtype="evening">🌙 Evening</button>
           </div>
+          <button class="btn btn-xs ${state.editTasksMode ? 'btn-primary' : 'btn-soft'}" id="toggle-edit-tasks">✏️ ${state.editTasksMode ? 'Done' : 'Edit'}</button>
         </div>
 
-        ${state.routineType !== 'evening' ? `
+        <div class="row-between small muted" style="margin-bottom:10px;">
+          <span>⏰ Wake: <strong>${esc(kid.weekdayWake || '07:00')}</strong> · Leave: <strong>${esc(kid.weekdayLeave || '08:00')}</strong> · Bed: <strong>${esc(kid.eveningBedtime || '20:30')}</strong></span>
+        </div>
+
+        ${state.editTasksMode ? `
+          <div class="row" style="margin-bottom:10px;">
+            <button class="btn btn-sm btn-primary flex-1" id="btn-add-rtask">+ Add Task</button>
+            <button class="btn btn-sm btn-soft" id="btn-edit-times">⏰ Edit Times</button>
+          </div>
+        ` : (state.routineType !== 'evening' ? `
           <button class="btn btn-primary btn-full" id="start-routine-btn" style="margin-bottom:12px;padding:12px;">
             🚀 Start ${state.routineType === 'weekday' ? 'Morning' : 'Weekend'} Routine (+10 ⭐)
           </button>
-        ` : `<div class="muted small" style="margin-bottom:8px;">Tap each evening task to check it off (+2 ⭐ each)</div>`}
+        ` : `<div class="muted small" style="margin-bottom:8px;">Tap each evening task to check it off (+2 ⭐ each)</div>`)}
 
         <div class="col">
-          ${tasks.map((t) => {
+          ${tasks.map((t, idx) => {
             const done = state.routineType === 'evening' && kid.eveningDoneIds.includes(t.id);
             return `
               <div class="list-item" style="${done ? 'opacity:.65;' : ''}">
-                <div class="row">
+                <div class="row flex-1">
                   <span style="font-size:1.25rem;">${esc(t.emoji || '⭐')}</span>
                   <div>
                     <div class="bold" style="${done ? 'text-decoration:line-through;' : ''}">${esc(t.name)}</div>
                     <div class="muted small">${t.minutes} min</div>
                   </div>
                 </div>
-                ${state.routineType === 'evening' ? `
+                ${state.editTasksMode ? `
+                  <div class="row">
+                    ${idx > 0 ? `<button class="btn btn-xs btn-soft" data-rt-move="${idx}" data-dir="-1">↑</button>` : ''}
+                    ${idx < tasks.length - 1 ? `<button class="btn btn-xs btn-soft" data-rt-move="${idx}" data-dir="1">↓</button>` : ''}
+                    <button class="btn btn-xs btn-soft" data-rt-edit="${idx}">✏️</button>
+                    <button class="btn btn-xs btn-danger" data-rt-del="${idx}">✕</button>
+                  </div>
+                ` : (state.routineType === 'evening' ? `
                   <button class="btn btn-sm ${done ? 'btn-green' : 'btn-soft'}" data-ev-toggle="${t.id}">
                     ${done ? '✅ Done' : 'Check'}
                   </button>
-                ` : ''}
+                ` : '')}
               </div>
             `;
           }).join('')}
@@ -361,6 +386,33 @@
       b.onclick = () => { state.routineType = b.dataset.rtype; render(); };
     });
 
+    document.getElementById('toggle-edit-tasks').onclick = () => {
+      state.editTasksMode = !state.editTasksMode;
+      render();
+    };
+
+    const addTaskBtn = document.getElementById('btn-add-rtask');
+    if (addTaskBtn) addTaskBtn.onclick = () => openRoutineTaskModal(kid, tasks, -1);
+    const editTimesBtn = document.getElementById('btn-edit-times');
+    if (editTimesBtn) editTimesBtn.onclick = () => openRoutineTimesModal(kid);
+
+    el.querySelectorAll('[data-rt-move]').forEach((b) => {
+      b.onclick = () => {
+        const i = Number(b.dataset.rtMove), d = Number(b.dataset.dir);
+        const tmp = tasks[i]; tasks[i] = tasks[i + d]; tasks[i + d] = tmp;
+        persist(); render();
+      };
+    });
+    el.querySelectorAll('[data-rt-edit]').forEach((b) => {
+      b.onclick = () => openRoutineTaskModal(kid, tasks, Number(b.dataset.rtEdit));
+    });
+    el.querySelectorAll('[data-rt-del]').forEach((b) => {
+      b.onclick = () => {
+        tasks.splice(Number(b.dataset.rtDel), 1);
+        persist(); render(); showToast('Task deleted');
+      };
+    });
+
     const startBtn = document.getElementById('start-routine-btn');
     if (startBtn) {
       startBtn.onclick = () => startRoutine(tasks);
@@ -370,18 +422,212 @@
       b.onclick = () => {
         const id = b.dataset.evToggle;
         const idx = kid.eveningDoneIds.indexOf(id);
+        const tk = S.todayKey();
+        if (!kid.days) kid.days = {};
+        if (!kid.days[tk]) kid.days[tk] = { points: 0, completed: false };
         if (idx >= 0) {
           kid.eveningDoneIds.splice(idx, 1);
           kid.pointsBalance = Math.max(0, (kid.pointsBalance || 0) - 2);
+          kid.days[tk].points = Math.max(0, (kid.days[tk].points || 0) - 2);
         } else {
           kid.eveningDoneIds.push(id);
           kid.pointsBalance = (kid.pointsBalance || 0) + 2;
+          kid.days[tk].points = (kid.days[tk].points || 0) + 2;
           showToast('+2 ⭐ Evening task done!');
         }
         persist();
         render();
       };
     });
+  }
+
+  function openRoutineTaskModal(kid, tasks, idx) {
+    const existing = idx >= 0 ? tasks[idx] : null;
+    openModal(`
+      <div class="row-between" style="margin-bottom:10px;">
+        <h3 style="margin:0;">${existing ? '✏️ Edit Task' : '+ Add Routine Task'}</h3>
+        <button class="btn btn-xs btn-soft" id="rtm-close">✕</button>
+      </div>
+      <div class="col">
+        <input class="input" id="rtm-name" placeholder="Task name (e.g. Brush teeth)" value="${esc(existing ? existing.name : '')}" />
+        <div class="grid-2">
+          <div>
+            <div class="small muted">Minutes</div>
+            <input type="number" class="input" id="rtm-min" value="${existing ? existing.minutes : 5}" />
+          </div>
+          <div>
+            <div class="small muted">Emoji</div>
+            <input class="input" id="rtm-emoji" value="${esc(existing ? existing.emoji : '⭐')}" />
+          </div>
+        </div>
+        <button class="btn btn-primary btn-full" id="rtm-save">💾 Save Task</button>
+      </div>
+    `);
+    document.getElementById('rtm-close').onclick = closeModal;
+    document.getElementById('rtm-save').onclick = () => {
+      const name = document.getElementById('rtm-name').value.trim();
+      if (!name) return showToast('Enter a task name');
+      const obj = {
+        id: existing ? existing.id : S.uid('rt'),
+        name,
+        minutes: Math.max(1, parseInt(document.getElementById('rtm-min').value, 10) || 5),
+        emoji: document.getElementById('rtm-emoji').value.trim() || '⭐',
+        timed: state.routineType === 'weekday'
+      };
+      if (idx >= 0) tasks[idx] = obj;
+      else tasks.push(obj);
+      persist(); closeModal(); render();
+      showToast(existing ? 'Task updated!' : 'Task added!');
+    };
+  }
+
+  function openRoutineTimesModal(kid) {
+    openModal(`
+      <div class="row-between" style="margin-bottom:10px;">
+        <h3 style="margin:0;">⏰ Routine Schedule Times</h3>
+        <button class="btn btn-xs btn-soft" id="rtt-close">✕</button>
+      </div>
+      <div class="col">
+        <div><div class="small muted">Weekday Wake-Up</div><input type="time" class="input" id="rtt-wake" value="${esc(kid.weekdayWake || '07:00')}" /></div>
+        <div><div class="small muted">Leave for School</div><input type="time" class="input" id="rtt-leave" value="${esc(kid.weekdayLeave || '08:00')}" /></div>
+        <div><div class="small muted">Evening Bedtime</div><input type="time" class="input" id="rtt-bed" value="${esc(kid.eveningBedtime || '20:30')}" /></div>
+        <button class="btn btn-primary btn-full" id="rtt-save">💾 Save Times</button>
+      </div>
+    `);
+    document.getElementById('rtt-close').onclick = closeModal;
+    document.getElementById('rtt-save').onclick = () => {
+      kid.weekdayWake = document.getElementById('rtt-wake').value || '07:00';
+      kid.weekdayLeave = document.getElementById('rtt-leave').value || '08:00';
+      kid.eveningBedtime = document.getElementById('rtt-bed').value || '20:30';
+      persist(); closeModal(); render(); showToast('Schedule times saved!');
+    };
+  }
+
+  // =========================================================================
+  // 1B. KIDS DASHBOARD TAB (Streak, 7-Day Points Chart & Monthly Calendar)
+  // =========================================================================
+  function renderKidsDashboard(el) {
+    const kid = S.getActiveChild(data);
+    const daysMap = kid.days || {};
+    const today = S.todayKey();
+
+    // Calculate current streak
+    let streak = 0;
+    for (let i = 0; i < 60; i++) {
+      const dk = S.addDays(today, -i);
+      const rec = daysMap[dk];
+      if (rec && (rec.completed || rec.points > 0)) streak++;
+      else if (i > 0) break;
+    }
+
+    // Last 7 days bar chart data
+    const last7 = [];
+    let weekPts = 0;
+    for (let i = 6; i >= 0; i--) {
+      const dk = S.addDays(today, -i);
+      const dObj = S.parseDateKey(dk);
+      const lbl = dObj.toLocaleDateString([], { weekday: 'short' }).slice(0, 2);
+      const pts = (daysMap[dk] && daysMap[dk].points) || 0;
+      weekPts += pts;
+      last7.push({ dk, lbl, pts });
+    }
+    const max7 = Math.max(10, ...last7.map((x) => x.pts));
+
+    // Current month calendar
+    const now = new Date();
+    const y = now.getFullYear(), m = now.getMonth();
+    const first = new Date(y, m, 1);
+    const pad = (first.getDay() + 6) % 7;
+    const dim = new Date(y, m + 1, 0).getDate();
+    let monthCompleted = 0;
+    const cells = [];
+    for (let i = 0; i < pad; i++) cells.push('<div></div>');
+    for (let d = 1; d <= dim; d++) {
+      const dk = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const rec = daysMap[dk];
+      const hasPts = rec && rec.points > 0;
+      if (hasPts) monthCompleted++;
+      const isToday = dk === today;
+      cells.push(`
+        <div class="cal-cell ${isToday ? 'today' : ''}" style="${hasPts ? 'background:var(--green-soft);border-color:var(--green);color:var(--green);' : ''}">
+          <span>${d}</span>
+          ${hasPts ? `<span style="font-size:.6rem;">⭐${fmtPts(rec.points)}</span>` : ''}
+        </div>
+      `);
+    }
+
+    el.innerHTML = `
+      <div class="card">
+        <div class="row-between" style="margin-bottom:10px;">
+          <h3 class="card-title" style="margin:0;">📊 ${esc(kid.name)}'s Dashboard</h3>
+          <span class="badge badge-amber">⭐ ${fmtPts(kid.pointsBalance || 0)} Balance</span>
+        </div>
+        <div class="grid-3">
+          <div class="card-soft" style="text-align:center;">
+            <div style="font-size:1.4rem;font-weight:900;color:var(--primary);">🔥 ${streak}</div>
+            <div class="small muted">Day Streak</div>
+          </div>
+          <div class="card-soft" style="text-align:center;">
+            <div style="font-size:1.4rem;font-weight:900;color:var(--green);">⭐ ${fmtPts(weekPts)}</div>
+            <div class="small muted">Last 7 Days</div>
+          </div>
+          <div class="card-soft" style="text-align:center;">
+            <div style="font-size:1.4rem;font-weight:900;color:var(--secondary);">✅ ${monthCompleted}</div>
+            <div class="small muted">This Month</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">📈 7-Day Stars Earned</h3>
+        <svg class="chart-svg" viewBox="0 0 320 120">
+          ${last7.map((d, i) => {
+            const colW = 320 / 7;
+            const cx = i * colW + colW / 2;
+            const bh = (d.pts / max7) * 74;
+            const by = 96 - bh;
+            return `
+              <rect x="${cx - 12}" y="${by}" width="24" height="${Math.max(3, bh)}" rx="5" fill="${d.pts > 0 ? 'var(--primary)' : 'var(--surface-3)'}" />
+              ${d.pts > 0 ? `<text x="${cx}" y="${by - 5}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--text)">${fmtPts(d.pts)}</text>` : ''}
+              <text x="${cx}" y="112" text-anchor="middle" font-size="10" font-weight="700" fill="var(--text-muted)">${d.lbl}</text>
+            `;
+          }).join('')}
+        </svg>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">📅 ${first.toLocaleDateString([], { month: 'long', year: 'numeric' })} Routine Log</h3>
+        <div class="cal-grid">
+          ${['M','T','W','T','F','S','S'].map((h) => `<div class="cal-head">${h}</div>`).join('')}
+          ${cells.join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-between" style="margin-bottom:8px;">
+          <h3 class="card-title" style="margin:0;">⚡ Quick Star Actions</h3>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm btn-green flex-1" id="kd-bonus">+5 ⭐ Bonus</button>
+          <button class="btn btn-sm btn-primary flex-1" id="kd-mark-today">✅ Mark Today (+10 ⭐)</button>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('kd-bonus').onclick = () => {
+      const tk = S.todayKey();
+      kid.pointsBalance = (kid.pointsBalance || 0) + 5;
+      if (!kid.days) kid.days = {};
+      kid.days[tk] = { points: ((kid.days[tk] && kid.days[tk].points) || 0) + 5, completed: true };
+      persist(); render(); showToast('+5 ⭐ Bonus added!');
+    };
+    document.getElementById('kd-mark-today').onclick = () => {
+      const tk = S.todayKey();
+      kid.pointsBalance = (kid.pointsBalance || 0) + 10;
+      if (!kid.days) kid.days = {};
+      kid.days[tk] = { points: ((kid.days[tk] && kid.days[tk].points) || 0) + 10, completed: true };
+      persist(); render(); showToast('✅ Today marked complete (+10 ⭐)!');
+    };
   }
 
   function startRoutine(tasks) {
@@ -412,7 +658,10 @@
       render();
     } else {
       const kid = S.getActiveChild(data);
+      const tk = S.todayKey();
       kid.pointsBalance = (kid.pointsBalance || 0) + 10;
+      if (!kid.days) kid.days = {};
+      kid.days[tk] = { points: ((kid.days[tk] && kid.days[tk].points) || 0) + 10, completed: true };
       persist();
       speak(`Awesome job ${kid.name}! You finished all tasks and earned 10 stars! Remember: ${state.weather.advice}`);
       stopRoutine();
@@ -940,7 +1189,10 @@
       </div>
 
       <div class="card">
-        <h3 class="card-title">🎁 Wish List Shop</h3>
+        <div class="row-between" style="margin-bottom:8px;">
+          <h3 class="card-title" style="margin:0;">🎁 Wish List Shop</h3>
+          <button class="btn btn-xs btn-primary" id="rw-add-new">+ Add Reward</button>
+        </div>
         <div class="col">
           ${data.rewardShopItems.map((rw) => {
             const pct = Math.min(100, Math.round((bal / rw.pointsCost) * 100));
@@ -949,9 +1201,12 @@
               <div class="card-soft">
                 <div class="row-between">
                   <div class="bold">${esc(rw.emoji)} ${esc(rw.title)}</div>
-                  <button class="btn btn-xs ${canBuy ? 'btn-primary' : 'btn-soft'}" data-redeem="${rw.id}" ${canBuy ? '' : 'disabled'}>
-                    ${rw.pointsCost} ⭐
-                  </button>
+                  <div class="row">
+                    <button class="btn btn-xs ${canBuy ? 'btn-primary' : 'btn-soft'}" data-redeem="${rw.id}" ${canBuy ? '' : 'disabled'}>
+                      ${rw.pointsCost} ⭐
+                    </button>
+                    <button class="btn btn-xs btn-soft" data-del-rw="${rw.id}">✕</button>
+                  </div>
                 </div>
                 <div class="progress-track" style="margin-top:6px;"><div class="progress-fill" style="width:${pct}%"></div></div>
               </div>
@@ -960,6 +1215,41 @@
         </div>
       </div>
     `;
+
+    document.getElementById('rw-add-new').onclick = () => {
+      openModal(`
+        <div class="row-between" style="margin-bottom:10px;">
+          <h3 style="margin:0;">+ Add Reward Item</h3>
+          <button class="btn btn-xs btn-soft" id="rwa-close">✕</button>
+        </div>
+        <div class="col">
+          <input class="input" id="rwa-title" placeholder="Reward title (e.g. Ice Cream Trip)" />
+          <div class="grid-2">
+            <input class="input" id="rwa-emoji" value="🎁" placeholder="Emoji" />
+            <input type="number" class="input" id="rwa-cost" value="40" placeholder="Star cost" />
+          </div>
+          <button class="btn btn-primary btn-full" id="rwa-save">Save Reward</button>
+        </div>
+      `);
+      document.getElementById('rwa-close').onclick = closeModal;
+      document.getElementById('rwa-save').onclick = () => {
+        const title = document.getElementById('rwa-title').value.trim();
+        if (!title) return;
+        data.rewardShopItems.push({
+          id: S.uid('rw'),
+          title,
+          emoji: document.getElementById('rwa-emoji').value.trim() || '🎁',
+          pointsCost: Math.max(5, parseInt(document.getElementById('rwa-cost').value, 10) || 40)
+        });
+        persist(); closeModal(); render(); showToast('Reward added!');
+      };
+    };
+    el.querySelectorAll('[data-del-rw]').forEach((b) => {
+      b.onclick = () => {
+        data.rewardShopItems = data.rewardShopItems.filter((x) => x.id !== b.dataset.delRw);
+        persist(); render(); showToast('Reward removed');
+      };
+    });
 
     document.getElementById('rw-add5').onclick = () => {
       kid.pointsBalance = bal + 5;
@@ -1370,9 +1660,31 @@
   }
 
   // =========================================================================
-  // 8. GROCERY TAB
+  // 8. GROCERY+ & FAMILY HUB TAB (Grocery | Meal Plan | School Pickups | Packing)
   // =========================================================================
   function renderGroceryTab(el) {
+    const subNav = `
+      <div class="chip-row" style="margin-bottom:2px;">
+        <button class="chip ${state.grocerySubTab === 'list' ? 'active' : ''}" data-gsub="list">🛒 Grocery</button>
+        <button class="chip ${state.grocerySubTab === 'meals' ? 'active' : ''}" data-gsub="meals">🍽️ Meal Plan</button>
+        <button class="chip ${state.grocerySubTab === 'school' ? 'active' : ''}" data-gsub="school">🏫 Pickups</button>
+        <button class="chip ${state.grocerySubTab === 'packing' ? 'active' : ''}" data-gsub="packing">🧳 Packing</button>
+      </div>
+    `;
+
+    if (state.grocerySubTab === 'meals') {
+      renderMealPlanSubTab(el, subNav);
+      return;
+    }
+    if (state.grocerySubTab === 'school') {
+      renderSchoolHubSubTab(el, subNav);
+      return;
+    }
+    if (state.grocerySubTab === 'packing') {
+      renderPackingSubTab(el, subNav);
+      return;
+    }
+
     const stores = ['All', 'Supermarket', 'Fresh Market', 'Specialty Store', 'Pharmacy'];
     const q = state.grocerySearch.trim().toLowerCase();
     const matches = (it) =>
@@ -1384,6 +1696,7 @@
     const boughtCount = data.groceryItems.filter((it) => it.inBuyList && it.isBought).length;
 
     el.innerHTML = `
+      ${subNav}
       <div class="card">
         <div class="row-between" style="margin-bottom:8px;">
           <h3 class="card-title" style="margin:0;">🛒 Grocery List</h3>
@@ -1429,6 +1742,7 @@
       </div>
     `;
 
+    el.querySelectorAll('[data-gsub]').forEach((b) => { b.onclick = () => { state.grocerySubTab = b.dataset.gsub; render(); }; });
     const gs = document.getElementById('gr-search');
     gs.oninput = () => {
       state.grocerySearch = gs.value;
@@ -1466,6 +1780,179 @@
       };
     }
     document.getElementById('gr-add').onclick = openAddGroceryModal;
+  }
+
+  function renderMealPlanSubTab(el, subNav) {
+    el.innerHTML = `
+      ${subNav}
+      <div class="card">
+        <h3 class="card-title">🍽️ Weekly Family Meal Planner</h3>
+        <div class="muted small" style="margin-bottom:10px;">Tap any meal to edit, or push ingredients directly to your Grocery To-Buy list.</div>
+        <div class="col">
+          ${data.weeklyMealPlan.map((mp, idx) => `
+            <div class="card-soft">
+              <div class="row-between" style="margin-bottom:6px;">
+                <strong>${esc(mp.day)}</strong>
+                <div class="row">
+                  <button class="btn btn-xs btn-soft" data-mp-edit="${idx}">✏️ Edit</button>
+                  <button class="btn btn-xs btn-primary" data-mp-push="${idx}">🛒 +Groceries</button>
+                </div>
+              </div>
+              <div class="small">🌅 <strong>Breakfast:</strong> ${esc(mp.breakfast)}</div>
+              <div class="small">☀️ <strong>Lunch:</strong> ${esc(mp.lunch)}</div>
+              <div class="small">🌙 <strong>Dinner:</strong> ${esc(mp.dinner)}</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+    el.querySelectorAll('[data-gsub]').forEach((b) => { b.onclick = () => { state.grocerySubTab = b.dataset.gsub; render(); }; });
+    el.querySelectorAll('[data-mp-push]').forEach((b) => {
+      b.onclick = () => {
+        const mp = data.weeklyMealPlan[Number(b.dataset.mpPush)];
+        let added = 0;
+        (mp.ingredients || []).forEach((kw) => {
+          const match = data.groceryItems.find((g) => g.name.toLowerCase().includes(kw.toLowerCase()));
+          if (match) { match.inBuyList = true; match.isBought = false; added++; }
+        });
+        persist();
+        showToast(`🛒 Added ${added} items for ${mp.day} to To-Buy List!`);
+      };
+    });
+    el.querySelectorAll('[data-mp-edit]').forEach((b) => {
+      b.onclick = () => {
+        const idx = Number(b.dataset.mpEdit);
+        const mp = data.weeklyMealPlan[idx];
+        openModal(`
+          <div class="row-between" style="margin-bottom:10px;">
+            <h3 style="margin:0;">✏️ ${esc(mp.day)} Meals</h3>
+            <button class="btn btn-xs btn-soft" id="mpm-close">✕</button>
+          </div>
+          <div class="col">
+            <input class="input" id="mpm-b" value="${esc(mp.breakfast)}" placeholder="Breakfast" />
+            <input class="input" id="mpm-l" value="${esc(mp.lunch)}" placeholder="Lunch" />
+            <input class="input" id="mpm-d" value="${esc(mp.dinner)}" placeholder="Dinner" />
+            <button class="btn btn-primary btn-full" id="mpm-save">Save Meals</button>
+          </div>
+        `);
+        document.getElementById('mpm-close').onclick = closeModal;
+        document.getElementById('mpm-save').onclick = () => {
+          mp.breakfast = document.getElementById('mpm-b').value.trim();
+          mp.lunch = document.getElementById('mpm-l').value.trim();
+          mp.dinner = document.getElementById('mpm-d').value.trim();
+          persist(); closeModal(); render(); showToast('Meal plan saved!');
+        };
+      };
+    });
+  }
+
+  function renderSchoolHubSubTab(el, subNav) {
+    const sh = data.schoolHub;
+    const p1 = data.parentSync.parent1Name || 'Dad';
+    const p2 = data.parentSync.parent2Name || 'Mom';
+    el.innerHTML = `
+      ${subNav}
+      <div class="card">
+        <h3 class="card-title">🏫 Weekly School Pickup Plan</h3>
+        <div class="col">
+          ${sh.pickups.map((pk, idx) => `
+            <div class="list-item">
+              <strong style="width:42px;">${esc(pk.day)}</strong>
+              <input type="time" class="input" data-pk-time="${idx}" value="${esc(pk.time)}" style="max-width:110px;padding:5px 8px;" />
+              <select class="select" data-pk-by="${idx}" style="max-width:115px;padding:5px 8px;">
+                <option value="${esc(p1)}" ${pk.by === p1 || pk.by === 'Dad' ? 'selected' : ''}>${esc(p1)}</option>
+                <option value="${esc(p2)}" ${pk.by === p2 || pk.by === 'Mom' ? 'selected' : ''}>${esc(p2)}</option>
+                <option value="Other" ${pk.by === 'Other' ? 'selected' : ''}>Other</option>
+              </select>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-between" style="margin-bottom:8px;">
+          <h3 class="card-title" style="margin:0;">🎒 Excursion / Field Trip Checklist</h3>
+          <button class="btn btn-xs btn-soft" id="ex-reset">Reset</button>
+        </div>
+        <div class="col">
+          ${sh.excursionItems.map((item) => {
+            const chk = (sh.checkedExcursion || []).includes(item);
+            return `
+              <label class="list-item" style="cursor:pointer;">
+                <span class="row"><input type="checkbox" ${chk ? 'checked' : ''} data-ex-item="${esc(item)}" />
+                <span style="${chk ? 'text-decoration:line-through;opacity:.6;' : ''}">${esc(item)}</span></span>
+              </label>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+    el.querySelectorAll('[data-gsub]').forEach((b) => { b.onclick = () => { state.grocerySubTab = b.dataset.gsub; render(); }; });
+    el.querySelectorAll('[data-pk-time]').forEach((inp) => {
+      inp.onchange = () => { sh.pickups[Number(inp.dataset.pkTime)].time = inp.value; persist(); };
+    });
+    el.querySelectorAll('[data-pk-by]').forEach((sel) => {
+      sel.onchange = () => { sh.pickups[Number(sel.dataset.pkBy)].by = sel.value; persist(); };
+    });
+    el.querySelectorAll('[data-ex-item]').forEach((cb) => {
+      cb.onchange = () => {
+        const it = cb.dataset.exItem;
+        sh.checkedExcursion = sh.checkedExcursion || [];
+        if (cb.checked) { if (!sh.checkedExcursion.includes(it)) sh.checkedExcursion.push(it); }
+        else sh.checkedExcursion = sh.checkedExcursion.filter((x) => x !== it);
+        persist(); render();
+      };
+    });
+    document.getElementById('ex-reset').onclick = () => { sh.checkedExcursion = []; persist(); render(); };
+  }
+
+  function renderPackingSubTab(el, subNav) {
+    el.innerHTML = `
+      ${subNav}
+      ${data.packingChecklists.map((list, lIdx) => `
+        <div class="card">
+          <div class="row-between" style="margin-bottom:8px;">
+            <h3 class="card-title" style="margin:0;">${esc(list.emoji)} ${esc(list.title)}</h3>
+            <div class="row">
+              <button class="btn btn-xs btn-primary" data-pk-add="${lIdx}">+ Item</button>
+              <button class="btn btn-xs btn-soft" data-pk-reset="${lIdx}">Reset</button>
+            </div>
+          </div>
+          <div class="col">
+            ${list.items.map((item) => {
+              const chk = (list.checked || []).includes(item);
+              return `
+                <label class="list-item" style="cursor:pointer;">
+                  <span class="row"><input type="checkbox" ${chk ? 'checked' : ''} data-pkl="${lIdx}" data-pki="${esc(item)}" />
+                  <span style="${chk ? 'text-decoration:line-through;opacity:.6;' : ''}">${esc(item)}</span></span>
+                </label>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `).join('')}
+    `;
+    el.querySelectorAll('[data-gsub]').forEach((b) => { b.onclick = () => { state.grocerySubTab = b.dataset.gsub; render(); }; });
+    el.querySelectorAll('[data-pkl]').forEach((cb) => {
+      cb.onchange = () => {
+        const list = data.packingChecklists[Number(cb.dataset.pkl)];
+        const item = cb.dataset.pki;
+        list.checked = list.checked || [];
+        if (cb.checked) { if (!list.checked.includes(item)) list.checked.push(item); }
+        else list.checked = list.checked.filter((x) => x !== item);
+        persist(); render();
+      };
+    });
+    el.querySelectorAll('[data-pk-reset]').forEach((b) => {
+      b.onclick = () => { data.packingChecklists[Number(b.dataset.pkReset)].checked = []; persist(); render(); };
+    });
+    el.querySelectorAll('[data-pk-add]').forEach((b) => {
+      b.onclick = () => {
+        const list = data.packingChecklists[Number(b.dataset.pkAdd)];
+        const val = prompt('Add item to ' + list.title + ':');
+        if (val && val.trim()) { list.items.push(val.trim()); persist(); render(); }
+      };
+    });
   }
 
   function openAddGroceryModal() {
@@ -1715,7 +2202,7 @@
 
       <div class="card">
         <div class="row-between" style="margin-bottom:8px;">
-          <h3 class="card-title" style="margin:0;">👦 Kids Profiles</h3>
+          <h3 class="card-title" style="margin:0;">👦 Kids Profiles & Routine Tasks</h3>
           <button class="btn btn-xs btn-primary" id="set-add-kid">+ Add Kid</button>
         </div>
         <div class="col">
@@ -1728,10 +2215,13 @@
                   <div class="muted small">Born ${c.birthYear} (${S.calcAge(c.birthYear)} yrs)</div>
                 </div>
               </div>
-              <label class="btn btn-xs btn-soft" style="cursor:pointer;">
-                📷 Photo
-                <input type="file" accept="image/*" data-kid-photo="${c.id}" style="display:none;" />
-              </label>
+              <div class="row">
+                <button class="btn btn-xs btn-primary" data-kid-edit-tasks="${c.id}">✏️ Tasks</button>
+                <label class="btn btn-xs btn-soft" style="cursor:pointer;">
+                  📷
+                  <input type="file" accept="image/*" data-kid-photo="${c.id}" style="display:none;" />
+                </label>
+              </div>
             </div>
           `).join('')}
         </div>
@@ -1754,23 +2244,57 @@
       </div>
 
       <div class="card" style="border-color:var(--green);">
-        <h3 class="card-title" style="color:var(--green);">🔒 Privacy & Your Personal Cloud Storage</h3>
+        <h3 class="card-title" style="color:var(--green);">🔒 Privacy & Your Personal Cloud Drive</h3>
         <div class="card-soft small" style="background:var(--green-soft);margin-bottom:10px;">
           <strong>100% Private — Zero Data Saved on This Website:</strong><br/>
-          This website has <strong>no server database</strong> and never collects, views, or stores your family's data. Everything stays strictly on your own device. Where you back up or sync your data is <strong>completely your choice</strong>.
+          This website has <strong>no server database</strong> and never collects or stores your family's data. Everything stays on your device unless you choose to save/sync it to your own Google Drive, OneDrive, or iPhone storage.
         </div>
+
+        <!-- Personal Drive Folder Shortcuts (stored only on your device) -->
+        <div class="col" style="margin-bottom:10px;">
+          <div>
+            <div class="small bold">📂 Your Google Drive Folder Link (Optional)</div>
+            <div class="row" style="margin-top:4px;">
+              <input class="input flex-1" id="set-gdrive-url" placeholder="https://drive.google.com/drive/folders/..." value="${esc((data.cloudLinks && data.cloudLinks.googleDriveUrl) || '')}" />
+              <button class="btn btn-sm btn-soft" id="set-save-links">Save</button>
+            </div>
+          </div>
+          <div>
+            <div class="small bold">☁️ Your OneDrive Folder Link (Optional)</div>
+            <input class="input" id="set-onedrive-url" placeholder="https://onedrive.live.com/..." value="${esc((data.cloudLinks && data.cloudLinks.oneDriveUrl) || '')}" style="margin-top:4px;" />
+          </div>
+          ${(data.cloudLinks && (data.cloudLinks.googleDriveUrl || data.cloudLinks.oneDriveUrl)) ? `
+            <div class="row-wrap">
+              ${data.cloudLinks.googleDriveUrl ? `<a class="btn btn-sm btn-primary flex-1" href="${esc(data.cloudLinks.googleDriveUrl)}" target="_blank" rel="noopener" style="text-decoration:none;">📂 Open My Google Drive</a>` : ''}
+              ${data.cloudLinks.oneDriveUrl ? `<a class="btn btn-sm btn-dad flex-1" href="${esc(data.cloudLinks.oneDriveUrl)}" target="_blank" rel="noopener" style="text-decoration:none;">☁️ Open My OneDrive</a>` : ''}
+            </div>
+          ` : ''}
+        </div>
+
         <div class="grid-2" style="margin-bottom:10px;">
           <button class="btn btn-primary" id="sync-export">📤 Export / Save Backup</button>
           <label class="btn btn-soft" style="cursor:pointer;">
-            📥 Import Backup
+            📥 Import & Merge
             <input type="file" accept=".json,application/json" id="sync-import" style="display:none;" />
           </label>
         </div>
+
+        <!-- Direct Google Drive Auto-Sync (Optional) -->
+        <div class="card-soft small" style="margin-bottom:10px;">
+          <div class="bold" style="margin-bottom:4px;">⚡ Direct 1-Tap Google Drive Auto-Sync (Optional)</div>
+          <div class="muted" style="margin-bottom:6px;">Connect directly from your browser to a private <code>FamilyApp_Sync.json</code> file in your Google Drive (no server involved). Paste your free Google OAuth Client ID:</div>
+          <div class="row" style="margin-bottom:6px;">
+            <input class="input flex-1" id="set-gclient-id" placeholder="xxxx.apps.googleusercontent.com" value="${esc((data.cloudLinks && data.cloudLinks.googleClientId) || '')}" />
+            <button class="btn btn-sm btn-green" id="btn-gdrive-sync">🔄 Sync Now</button>
+          </div>
+          ${data.cloudLinks && data.cloudLinks.lastSyncedAt ? `<div class="muted">Last synced: ${new Date(data.cloudLinks.lastSyncedAt).toLocaleString()}</div>` : ''}
+        </div>
+
         <div class="card-soft small" style="line-height:1.5;">
           <div class="bold" style="margin-bottom:4px;">☁️ How to Save & Sync in Your Own Cloud:</div>
-          <div>• <strong>Google Drive:</strong> Tap <em>Export / Save Backup</em> → choose <em>Save to Files → Google Drive</em> (iPhone) or save to Drive (Android). On the other parent's phone, tap <em>Import Backup</em> and pick that same file from Google Drive.</div>
-          <div style="margin-top:4px;">• <strong>Microsoft OneDrive:</strong> Tap <em>Export / Save Backup</em> → choose <em>Save to Files → OneDrive</em>. To sync on another phone, tap <em>Import Backup</em> and select the file from OneDrive.</div>
-          <div style="margin-top:4px;">• <strong>iPhone / iCloud / Local Storage:</strong> Your data is automatically saved on your iPhone. Use <em>Export / Save Backup → Save to Files → On My iPhone</em> or <em>iCloud Drive</em> anytime for a personal copy.</div>
+          <div>• <strong>Google Drive:</strong> Tap <em>Export / Save Backup</em> → save to your Google Drive folder (or paste your Drive link above for 1-tap access). On the other parent's phone, tap <em>Import & Merge</em> and pick that file from Google Drive.</div>
+          <div style="margin-top:4px;">• <strong>Microsoft OneDrive:</strong> Tap <em>Export / Save Backup</em> → <em>Save to Files → OneDrive</em>, then <em>Import & Merge</em> on the other phone.</div>
+          <div style="margin-top:4px;">• <strong>iPhone / iCloud Storage:</strong> Data is already saved locally on your iPhone; export to <em>On My iPhone</em> or <em>iCloud Drive</em> anytime.</div>
         </div>
       </div>
     `;
@@ -1829,6 +2353,18 @@
       };
     };
 
+    el.querySelectorAll('[data-kid-edit-tasks]').forEach((b) => {
+      b.onclick = () => {
+        data.selectedChildId = b.dataset.kidEditTasks;
+        state.viewMode = 'kids';
+        state.kidsTab = 'routine';
+        state.editTasksMode = true;
+        persist();
+        render();
+        showToast('Editing routine tasks — tap + Add Task or ✏️');
+      };
+    });
+
     el.querySelectorAll('[data-kid-photo]').forEach((inp) => {
       inp.onchange = async () => {
         const file = inp.files && inp.files[0];
@@ -1847,6 +2383,25 @@
     });
     document.getElementById('font-dec').onclick = () => { data.fontScale = Math.max(0.85, Number(((data.fontScale || 1) - 0.05).toFixed(2))); persist(); applyThemeAndFont(); render(); };
     document.getElementById('font-inc').onclick = () => { data.fontScale = Math.min(1.25, Number(((data.fontScale || 1) + 0.05).toFixed(2))); persist(); applyThemeAndFont(); render(); };
+
+    document.getElementById('set-save-links').onclick = () => {
+      data.cloudLinks = data.cloudLinks || {};
+      data.cloudLinks.googleDriveUrl = document.getElementById('set-gdrive-url').value.trim();
+      data.cloudLinks.oneDriveUrl = document.getElementById('set-onedrive-url').value.trim();
+      data.cloudLinks.googleClientId = document.getElementById('set-gclient-id').value.trim();
+      persist();
+      render();
+      showToast('Cloud links saved locally!');
+    };
+
+    document.getElementById('btn-gdrive-sync').onclick = () => {
+      data.cloudLinks = data.cloudLinks || {};
+      const cid = document.getElementById('set-gclient-id').value.trim();
+      data.cloudLinks.googleClientId = cid;
+      persist();
+      if (!cid) return showToast('Enter your Google OAuth Client ID first');
+      syncWithGoogleDrive(cid);
+    };
 
     document.getElementById('sync-export').onclick = async () => {
       const json = JSON.stringify(data, null, 2);
@@ -1873,11 +2428,11 @@
         try {
           const parsed = JSON.parse(reader.result);
           if (!parsed || typeof parsed !== 'object') throw new Error('bad');
-          data = Object.assign({}, S.defaultData(), parsed);
+          data = S.mergeBackups(data, parsed);
           persist();
           applyThemeAndFont();
           render();
-          showToast('✅ Backup imported!');
+          showToast('✅ Backup imported & merged!');
         } catch (_) {
           showToast('Invalid backup file');
         }
@@ -1936,6 +2491,71 @@
     }
   }
 
+  // ---------- Direct Browser-to-Google-Drive Sync (drive.file scope) ----------
+  async function syncWithGoogleDrive(clientId) {
+    if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
+      return showToast('Google Sign-In script still loading — check internet and retry');
+    }
+    const tokenClient = window.google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: 'https://www.googleapis.com/auth/drive.file',
+      callback: async (resp) => {
+        if (resp.error || !resp.access_token) {
+          return showToast('Google Sign-In cancelled or failed');
+        }
+        state.googleAccessToken = resp.access_token;
+        try {
+          showToast('🔄 Syncing with Google Drive...');
+          const headers = { Authorization: 'Bearer ' + state.googleAccessToken };
+          // 1. Find existing FamilyApp_Sync.json
+          const searchRes = await fetch(
+            "https://www.googleapis.com/drive/v3/files?q=name='FamilyApp_Sync.json' and trashed=false&fields=files(id,name)",
+            { headers }
+          );
+          const searchJson = await searchRes.json();
+          let fileId = searchJson.files && searchJson.files[0] && searchJson.files[0].id;
+
+          // 2. If found, download & merge
+          if (fileId) {
+            const dlRes = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, { headers });
+            if (dlRes.ok) {
+              const remoteData = await dlRes.json();
+              data = S.mergeBackups(data, remoteData);
+            }
+          }
+
+          // 3. Upload merged JSON back to Google Drive
+          data.cloudLinks = data.cloudLinks || {};
+          data.cloudLinks.lastSyncedAt = Date.now();
+          persist();
+          const bodyJson = JSON.stringify(data);
+          if (fileId) {
+            await fetch(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`, {
+              method: 'PATCH',
+              headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
+              body: bodyJson
+            });
+          } else {
+            const meta = { name: 'FamilyApp_Sync.json', mimeType: 'application/json' };
+            const form = new FormData();
+            form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+            form.append('file', new Blob([bodyJson], { type: 'application/json' }));
+            await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+              method: 'POST',
+              headers,
+              body: form
+            });
+          }
+          render();
+          showToast('✅ Synced with Google Drive!');
+        } catch (err) {
+          showToast('Google Drive sync failed — check Client ID & authorized origin');
+        }
+      }
+    });
+    tokenClient.requestAccessToken({ prompt: '' });
+  }
+
   // ---------- Master Render ----------
   function render() {
     applyThemeAndFont();
@@ -1946,6 +2566,7 @@
     const main = document.getElementById('main-content');
     if (state.viewMode === 'kids') {
       if (state.kidsTab === 'routine') renderKidsRoutine(main);
+      else if (state.kidsTab === 'dashboard') renderKidsDashboard(main);
       else if (state.kidsTab === 'schedule') renderScheduleTab(main);
       else if (state.kidsTab === 'diary') renderDiaryTab(main);
       else if (state.kidsTab === 'health') renderKidsHealth(main);
