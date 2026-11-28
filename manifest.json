@@ -1,0 +1,25 @@
+{
+  "name": "FamilyApp — Kids Routine, Schedule, Grocery & Home Chores",
+  "short_name": "FamilyApp",
+  "description": "All-in-one family organizer for kids routines, unified schedules, health, grocery lists, and co-parent household chore productivity.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FFFBF5",
+  "theme_color": "#FF7A59",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
