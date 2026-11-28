@@ -399,26 +399,107 @@
     });
   }
 
+  function normalizeIncomingBackup(raw) {
+    const def = defaultData();
+    if (!raw || typeof raw !== 'object') return def;
+
+    // Detect & map Android FamilyApp backup keys cleanly if present
+    const out = Object.assign({}, def, raw);
+
+    // Map Android parent chore catalog & logs (pChores / pChoreLogs)
+    if (Array.isArray(raw.pChores) && !Array.isArray(raw.parentChoreCatalog)) {
+      out.parentChoreCatalog = raw.pChores.map((c) => ({
+        id: c.id || uid('ch'),
+        name: c.name || 'Chore',
+        emoji: c.emoji || '🧹',
+        category: c.category || 'Cleaning & Home',
+        points: Number(c.points) || 3
+      }));
+    }
+    if (Array.isArray(raw.pChoreLogs) && !Array.isArray(raw.parentChoreLogs)) {
+      out.parentChoreLogs = raw.pChoreLogs.map((l) => ({
+        id: l.id || uid('cl'),
+        choreId: l.choreId || l.id || 'ch',
+        choreName: l.choreName || 'Chore',
+        choreEmoji: l.choreEmoji || '🧹',
+        category: l.category || 'Cleaning & Home',
+        dateKey: l.dateKey || todayKey(),
+        parentKey: l.parentKey === 'p2' ? 'p2' : 'p1',
+        pointsEarned: Number(l.pointsEarned) || 1,
+        shareMode: l.shareMode || 'full',
+        timestamp: Number(l.timestamp) || Date.now()
+      }));
+    }
+    if (Array.isArray(raw.activityClasses) && !Array.isArray(raw.scheduleItems)) {
+      out.scheduleItems = raw.activityClasses;
+    }
+
+    // Ensure children array is valid and strip oversized base64 photos (>150KB) so localStorage never hangs
+    if (!Array.isArray(out.children) || out.children.length === 0) {
+      out.children = def.children;
+      if (raw.kidName) out.children[0].name = String(raw.kidName);
+      if (raw.kidBirthYear) out.children[0].birthYear = Number(raw.kidBirthYear) || out.children[0].birthYear;
+    }
+    out.children = out.children.map((c, idx) => {
+      const baseChild = def.children[0];
+      const photo = (c.photo || c.profilePhotoBase64 || '');
+      return Object.assign({}, baseChild, c, {
+        id: c.id || (idx === 0 ? 'kid_default' : uid('kid')),
+        name: c.name || `Child ${idx + 1}`,
+        photo: typeof photo === 'string' && photo.length < 150000 ? photo : '',
+        weekdayTasks: Array.isArray(c.weekdayTasks) && c.weekdayTasks.length ? c.weekdayTasks : defaultWeekdayTasks(),
+        weekendTasks: Array.isArray(c.weekendTasks) && c.weekendTasks.length ? c.weekendTasks : defaultWeekendTasks(),
+        eveningTasks: Array.isArray(c.eveningTasks) && c.eveningTasks.length ? c.eveningTasks : defaultEveningTasks(),
+        eveningDoneIds: Array.isArray(c.eveningDoneIds) ? c.eveningDoneIds : [],
+        days: (c.days && typeof c.days === 'object') ? c.days : {},
+        healthRecords: Array.isArray(c.healthRecords) ? c.healthRecords : [],
+        diaryEntries: Array.isArray(c.diaryEntries) ? c.diaryEntries : []
+      });
+    });
+
+    // Guard required nested objects & arrays
+    out.parentSync = Object.assign({}, def.parentSync, out.parentSync || {});
+    if (out.parentSync.parent1Photo && out.parentSync.parent1Photo.length > 150000) out.parentSync.parent1Photo = '';
+    if (out.parentSync.parent2Photo && out.parentSync.parent2Photo.length > 150000) out.parentSync.parent2Photo = '';
+    out.cloudLinks = Object.assign({}, def.cloudLinks, out.cloudLinks || {});
+    out.menstrualConfig = Object.assign({}, def.menstrualConfig, out.menstrualConfig || {});
+    if (!Array.isArray(out.menstrualConfig.dayLogs)) out.menstrualConfig.dayLogs = [];
+    out.parent1Health = Object.assign({}, def.parent1Health, out.parent1Health || {});
+    if (!Array.isArray(out.parent1Health.records)) out.parent1Health.records = [];
+    out.parent2Health = Object.assign({}, def.parent2Health, out.parent2Health || {});
+    if (!Array.isArray(out.parent2Health.records)) out.parent2Health.records = [];
+    out.schoolHub = Object.assign({}, def.schoolHub, out.schoolHub || {});
+    if (!Array.isArray(out.weeklyMealPlan) || !out.weeklyMealPlan.length) out.weeklyMealPlan = def.weeklyMealPlan;
+    if (!Array.isArray(out.packingChecklists) || !out.packingChecklists.length) out.packingChecklists = def.packingChecklists;
+    if (!Array.isArray(out.groceryItems) || !out.groceryItems.length) out.groceryItems = def.groceryItems;
+    if (!Array.isArray(out.parentChoreCatalog) || !out.parentChoreCatalog.length) out.parentChoreCatalog = def.parentChoreCatalog;
+    if (!Array.isArray(out.parentChoreLogs)) out.parentChoreLogs = [];
+    if (!Array.isArray(out.scheduleItems)) out.scheduleItems = def.scheduleItems;
+    if (!Array.isArray(out.rewardShopItems) || !out.rewardShopItems.length) out.rewardShopItems = def.rewardShopItems;
+    return out;
+  }
+
   function mergeBackups(localData, incomingData) {
-    const base = (incomingData.updatedAt || 0) >= (localData.updatedAt || 0)
-      ? Object.assign({}, defaultData(), localData, incomingData)
-      : Object.assign({}, defaultData(), incomingData, localData);
+    const cleanIncoming = normalizeIncomingBackup(incomingData);
+    const base = (cleanIncoming.updatedAt || 0) >= (localData.updatedAt || 0)
+      ? Object.assign({}, defaultData(), localData, cleanIncoming)
+      : Object.assign({}, defaultData(), cleanIncoming, localData);
     // Merge chore logs by id
     const logMap = new Map();
-    [...(localData.parentChoreLogs || []), ...(incomingData.parentChoreLogs || [])].forEach((l) => {
+    [...(localData.parentChoreLogs || []), ...(cleanIncoming.parentChoreLogs || [])].forEach((l) => {
       if (l && l.id) logMap.set(l.id, l);
     });
     base.parentChoreLogs = Array.from(logMap.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
     // Merge schedule items by id
     const schedMap = new Map();
-    [...(localData.scheduleItems || []), ...(incomingData.scheduleItems || [])].forEach((s) => {
+    [...(localData.scheduleItems || []), ...(cleanIncoming.scheduleItems || [])].forEach((s) => {
       if (s && s.id) schedMap.set(s.id, s);
     });
     base.scheduleItems = Array.from(schedMap.values());
     // Preserve local cloud links if incoming doesn't have them
-    base.cloudLinks = Object.assign({}, defaultData().cloudLinks, incomingData.cloudLinks || {}, localData.cloudLinks || {});
+    base.cloudLinks = Object.assign({}, defaultData().cloudLinks, cleanIncoming.cloudLinks || {}, localData.cloudLinks || {});
     base.updatedAt = Date.now();
-    return base;
+    return normalizeIncomingBackup(base);
   }
 
   global.FamilyStore = {
