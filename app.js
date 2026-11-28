@@ -2271,13 +2271,12 @@
           ` : ''}
         </div>
 
-        <div class="grid-2" style="margin-bottom:10px;">
+        <div class="grid-2" style="margin-bottom:8px;">
           <button class="btn btn-primary" id="sync-export">📤 Export / Save Backup</button>
-          <label class="btn btn-soft" style="cursor:pointer;">
-            📥 Import & Merge
-            <input type="file" accept=".json,application/json" id="sync-import" style="display:none;" />
-          </label>
+          <button class="btn btn-soft" id="sync-import-btn">📥 Import File (.json)</button>
         </div>
+        <input type="file" accept=".json,application/json,text/plain" id="sync-import" style="display:none;" />
+        <button class="btn btn-xs btn-soft btn-full" id="sync-paste-btn" style="margin-bottom:10px;">📋 Or Paste Backup JSON Text (Fast — No File Picker)</button>
 
         <!-- Direct Google Drive Auto-Sync (Optional) -->
         <div class="card-soft small" style="margin-bottom:10px;">
@@ -2420,24 +2419,62 @@
       showToast('Backup downloaded!');
     };
 
-    document.getElementById('sync-import').onchange = (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
+    const impInput = document.getElementById('sync-import');
+    document.getElementById('sync-import-btn').onclick = () => {
+      impInput.value = '';
+      impInput.click();
+    };
+
+    document.getElementById('sync-paste-btn').onclick = () => {
+      openModal(`
+        <div class="row-between" style="margin-bottom:10px;">
+          <h3 style="margin:0;">📋 Paste Backup JSON</h3>
+          <button class="btn btn-xs btn-soft" id="sp-close">✕</button>
+        </div>
+        <div class="col">
+          <div class="small muted">Open your backup .json file in Google Drive / OneDrive, copy the text, and paste it here:</div>
+          <textarea class="textarea" id="sp-text" rows="6" placeholder='{"version":"3.2.0", ...}'></textarea>
+          <button class="btn btn-primary btn-full" id="sp-apply">📥 Import & Merge</button>
+        </div>
+      `);
+      document.getElementById('sp-close').onclick = closeModal;
+      document.getElementById('sp-apply').onclick = () => {
         try {
-          const parsed = JSON.parse(reader.result);
-          if (!parsed || typeof parsed !== 'object') throw new Error('bad');
+          const parsed = JSON.parse(document.getElementById('sp-text').value.trim());
           data = S.mergeBackups(data, parsed);
           persist();
           applyThemeAndFont();
+          closeModal();
           render();
           showToast('✅ Backup imported & merged!');
         } catch (_) {
-          showToast('Invalid backup file');
+          showToast('Invalid JSON text — please check the copied backup');
         }
       };
-      reader.readAsText(file);
+    };
+
+    impInput.onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      if (file.size > 8 * 1024 * 1024) {
+        e.target.value = '';
+        return showToast('File is too large (>8 MB). Please select a FamilyApp .json backup.');
+      }
+      showToast('⏳ Reading backup file...');
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== 'object') throw new Error('bad');
+        data = S.mergeBackups(data, parsed);
+        persist();
+        applyThemeAndFont();
+        e.target.value = '';
+        render();
+        showToast('✅ Backup imported & merged!');
+      } catch (err) {
+        e.target.value = '';
+        showToast('Could not read backup — make sure it is a valid .json file (downloaded locally if on OneDrive)');
+      }
     };
   }
 
